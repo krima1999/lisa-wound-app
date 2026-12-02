@@ -1,0 +1,11 @@
+{
+  "name": "LISA — المراقبة السريرية للجروح",
+  "short_name": "LISA",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f6f8fb",
+  "theme_color": "#0f4c81",
+  "dir": "rtl",
+  "lang": "ar"
+}

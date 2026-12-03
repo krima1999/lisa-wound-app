@@ -65,7 +65,7 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 16px;
+      gap: 14px;
       flex-wrap: wrap;
     }
 
@@ -103,18 +103,20 @@
     .topbar-actions {
       display: flex;
       align-items: center;
+      justify-content: flex-start;
       gap: 10px;
-      flex-wrap: wrap;
+      flex-wrap: nowrap;
     }
 
     .status-pill {
-      padding: 6px 13px;
+      padding: 7px 13px;
       border-radius: 999px;
       font-size: 0.8rem;
       font-weight: 700;
       background: var(--surface-subtle);
       color: var(--ink-muted);
       border: 1px solid var(--border);
+      white-space: nowrap;
     }
 
     .status-pill.connected {
@@ -134,7 +136,7 @@
       color: var(--ink);
       border: 1px solid var(--border);
       border-radius: 11px;
-      padding: 8px 12px;
+      padding: 8px 14px;
       font-size: 0.82rem;
       font-weight: 700;
       cursor: pointer;
@@ -155,6 +157,7 @@
       font-size: 0.84rem;
       font-weight: 700;
       cursor: pointer;
+      white-space: nowrap;
     }
 
     .clinical-alert {
@@ -428,8 +431,16 @@
       padding: 20px 10px !important;
     }
 
+    .bottom-bar {
+      margin-top: 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
     .system-note {
-      margin-top: 12px;
       font-size: 0.8rem;
       color: var(--ink-muted);
       min-height: 20px;
@@ -476,6 +487,11 @@
       .vitals-grid {
         grid-template-columns: 1fr;
       }
+
+      .topbar-actions {
+        width: 100%;
+        justify-content: space-between;
+      }
     }
   </style>
 </head>
@@ -491,8 +507,6 @@
       </div>
       <div class="topbar-actions">
         <span class="status-pill" id="connStatus">جاري التحقق...</span>
-        <button class="btn-sound" id="btnSound" type="button" title="تشغيل أو كتم التنبيه الصوتي">الصوت: مفعّل</button>
-        <button class="btn-sound" id="btnTestSound" type="button" title="اختبار نغمة المستوى الحالي">اختبار الصوت</button>
         <button class="btn-sync" id="btnSync" type="button">تحديث القراءات</button>
       </div>
     </header>
@@ -615,7 +629,10 @@
       </div>
     </section>
 
-    <div class="system-note" id="systemNote"></div>
+    <div class="bottom-bar">
+      <div class="system-note" id="systemNote"></div>
+      <button class="btn-sound" id="btnSound" type="button" title="تشغيل أو كتم التنبيه الصوتي">الصوت: مفعّل</button>
+    </div>
   </div>
 
   <div class="toast-alert" id="toastAlert" role="status" aria-live="polite"></div>
@@ -673,16 +690,13 @@
         const lower = String(color).toLowerCase();
 
         if (risk === 4 || lower === "red") {
-          // خطر قوي جداً: ثلاث نبضات قوية ومتتابعة
           scheduleTone(ctx, now, 920, 0.00, 0.18, 0.34, "sawtooth");
           scheduleTone(ctx, now, 920, 0.24, 0.18, 0.34, "sawtooth");
           scheduleTone(ctx, now, 1080, 0.48, 0.28, 0.38, "sawtooth");
         } else if (risk === 2 || risk === 3 || lower === "yellow") {
-          // خطر متوسط: نبضتان متوازنتان ومتوسطتا القوة
           scheduleTone(ctx, now, 640, 0.00, 0.17, 0.17, "triangle");
           scheduleTone(ctx, now, 720, 0.25, 0.19, 0.18, "triangle");
         } else {
-          // لا يوجد خطر (المستوى 1 / Green): نغمة هادئة بسيطة وقصيرة جداً
           scheduleTone(ctx, now, 528, 0.00, 0.13, 0.055, "sine");
         }
       };
@@ -745,7 +759,7 @@
         if (hasUnlockedAudio && soundEnabled) {
           playLevelSound(risk, color);
         } else if (soundEnabled) {
-          noteEl.textContent = "ملاحظة: المس الشاشة مرة واحدة لتفعيل التنبيه الصوتي التلقائي عند تغيّر المستوى.";
+          noteEl.textContent = "المس الشاشة مرة واحدة لتفعيل التنبيه الصوتي التلقائي عند تغيّر المستوى.";
         }
       }
 
@@ -818,4 +832,120 @@
       logBody.innerHTML = newestFirst.map(item =>
         "<tr>" +
           "<td>" + item.time + "</td>" +
-          "<td>"
+          "<td>" + item.temp.toFixed(1) + "&deg;C</td>" +
+          "<td>" + item.ph.toFixed(2) + "</td>" +
+          "<td>" + item.moisture.toFixed(1) + "%</td>" +
+          "<td><strong>" + item.risk + "</strong> (" + item.color + ")</td>" +
+        "</tr>"
+      ).join("");
+    }
+
+    function renderReading(data) {
+      const temp = Number(data.temperature ?? 0);
+      const ph = Number(data.ph ?? 0);
+      const moisture = Number(data.moisture ?? 0);
+      const risk = Number(data.risk_level ?? evaluateRisk(ph, temp, moisture));
+      const color = String(data.led_color ?? colorFromRisk(risk));
+
+      document.getElementById("tempVal").textContent = temp.toFixed(1);
+      document.getElementById("phVal").textContent = ph.toFixed(2);
+      document.getElementById("moistVal").textContent = moisture.toFixed(1);
+      document.getElementById("ledColorText").textContent = color;
+
+      const riskBadge = document.getElementById("riskBadge");
+      riskBadge.textContent = "مستوى الخطر: " + risk;
+      riskBadge.className = "risk-tag risk-" + risk;
+
+      const beacon = document.getElementById("ledBeacon");
+      const lower = color.toLowerCase();
+      if (lower === "green") {
+        beacon.style.background = "#16a34a";
+        beacon.style.boxShadow = "0 0 0 6px rgba(22, 163, 74, 0.22)";
+      } else if (lower === "yellow") {
+        beacon.style.background = "#eab308";
+        beacon.style.boxShadow = "0 0 0 6px rgba(234, 179, 8, 0.24)";
+      } else if (lower === "red") {
+        beacon.style.background = "#dc2626";
+        beacon.style.boxShadow = "0 0 0 6px rgba(220, 38, 38, 0.24)";
+      } else {
+        beacon.style.background = "#94a3b8";
+        beacon.style.boxShadow = "0 0 0 5px rgba(148, 163, 184, 0.22)";
+      }
+
+      const timeNow = new Date().toLocaleTimeString("ar-LY", { hour12: true });
+      document.getElementById("lastUpdate").textContent = timeNow;
+
+      const lastEntry = readingsHistory[readingsHistory.length - 1];
+      const hasChange = !lastEntry ||
+        lastEntry.temp !== temp ||
+        lastEntry.ph !== ph ||
+        lastEntry.moisture !== moisture ||
+        lastEntry.risk !== risk ||
+        lastEntry.color !== color;
+
+      if (hasChange) {
+        readingsHistory.push({ time: timeNow, temp, ph, moisture, risk, color });
+        renderTrendAndHistory();
+      }
+
+      updateClinicalAlerts(risk, color);
+    }
+
+    async function fetchLatestData() {
+      const statusEl = document.getElementById("connStatus");
+      const noteEl = document.getElementById("systemNote");
+
+      try {
+        const res = await fetch(DB_URL, { cache: "no-store" });
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        const data = await res.json();
+
+        statusEl.textContent = "متصل بقاعدة البيانات";
+        statusEl.className = "status-pill connected";
+        if (hasUnlockedAudio) {
+          noteEl.textContent = "";
+        }
+
+        if (data && typeof data === "object") {
+          renderReading(data);
+        }
+      } catch (err) {
+        statusEl.textContent = "غير متصل";
+        statusEl.className = "status-pill disconnected";
+        noteEl.textContent = "تعذر تحديث البيانات من قاعدة البيانات: " + err.message;
+      }
+    }
+
+    function unlockAudioOnGesture() {
+      const wasUnlocked = hasUnlockedAudio;
+      hasUnlockedAudio = true;
+      document.getElementById("systemNote").textContent = "";
+      if (!wasUnlocked && soundEnabled) {
+        playLevelSound(currentRisk, currentColor);
+      }
+    }
+
+    document.getElementById("btnSound").addEventListener("click", () => {
+      soundEnabled = !soundEnabled;
+      updateSoundButton();
+      hasUnlockedAudio = true;
+      document.getElementById("systemNote").textContent = "";
+      if (soundEnabled) {
+        playLevelSound(currentRisk, currentColor);
+      }
+    });
+
+    document.addEventListener("pointerdown", unlockAudioOnGesture);
+    document.addEventListener("touchstart", unlockAudioOnGesture, { passive: true });
+
+    document.getElementById("btnSync").addEventListener("click", () => {
+      unlockAudioOnGesture();
+      fetchLatestData();
+    });
+
+    updateSoundButton();
+    fetchLatestData();
+    setInterval(fetchLatestData, 3000);
+  </script>
+</body>
+</html>

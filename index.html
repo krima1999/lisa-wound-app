@@ -492,6 +492,7 @@
       <div class="topbar-actions">
         <span class="status-pill" id="connStatus">جاري التحقق...</span>
         <button class="btn-sound" id="btnSound" type="button" title="تشغيل أو كتم التنبيه الصوتي">الصوت: مفعّل</button>
+        <button class="btn-sound" id="btnTestSound" type="button" title="اختبار نغمة المستوى الحالي">اختبار الصوت</button>
         <button class="btn-sync" id="btnSync" type="button">تحديث القراءات</button>
       </div>
     </header>
@@ -627,22 +628,27 @@
     let toastTimeout = null;
     let soundEnabled = true;
     let audioCtx = null;
+    let currentRisk = 1;
+    let currentColor = "Green";
+    let hasUnlockedAudio = false;
 
-    function ensureAudioContext() {
+    async function ensureAudioContext() {
       const AudioContextClass = window.AudioContext || window.webkitAudioContext;
       if (!AudioContextClass) return null;
       if (!audioCtx) {
         audioCtx = new AudioContextClass();
       }
       if (audioCtx.state === "suspended") {
-        audioCtx.resume().catch(() => {});
+        try {
+          await audioCtx.resume();
+        } catch (_) {}
       }
-      return audioCtx;
+      return audioCtx.state === "running" ? audioCtx : null;
     }
 
-    function playTone(freq, startOffset, duration, gainPeak, type = "sine") {
-      const ctx = ensureAudioContext();
-      if (!ctx || ctx.state !== "running") return;
+    async function playTone(freq, startOffset, duration, gainPeak, type = "sine") {
+      const ctx = await ensureAudioContext();
+      if (!ctx) return;
 
       const now = ctx.currentTime + startOffset;
       const osc = ctx.createOscillator();
@@ -662,22 +668,25 @@
       osc.stop(now + duration + 0.03);
     }
 
-    function playLevelSound(risk, color) {
+    async function playLevelSound(risk, color) {
       if (!soundEnabled) return;
+      const ctx = await ensureAudioContext();
+      if (!ctx) return;
+
       const lower = String(color).toLowerCase();
 
       if (risk === 4 || lower === "red") {
-        // خطر قوي جداً: ثلاث نبضات واضحة وقوية متتابعة
-        playTone(920, 0.00, 0.16, 0.28, "sawtooth");
-        playTone(920, 0.22, 0.16, 0.28, "sawtooth");
-        playTone(1040, 0.44, 0.24, 0.32, "sawtooth");
+        // خطر قوي جداً: ثلاث نبضات قوية ومتتابعة
+        await playTone(920, 0.00, 0.16, 0.30, "sawtooth");
+        await playTone(920, 0.22, 0.16, 0.30, "sawtooth");
+        await playTone(1040, 0.44, 0.24, 0.35, "sawtooth");
       } else if (risk === 2 || risk === 3 || lower === "yellow") {
         // خطر متوسط: نبضتان متوازنتان ومتوسطتا القوة
-        playTone(620, 0.00, 0.16, 0.14, "triangle");
-        playTone(700, 0.24, 0.18, 0.15, "triangle");
+        await playTone(620, 0.00, 0.16, 0.16, "triangle");
+        await playTone(700, 0.24, 0.18, 0.17, "triangle");
       } else {
         // لا يوجد خطر (المستوى 1 / Green): نغمة هادئة بسيطة وقصيرة جداً
-        playTone(528, 0.00, 0.13, 0.045, "sine");
+        await playTone(528, 0.00, 0.13, 0.055, "sine");
       }
     }
 
@@ -723,9 +732,14 @@
       const lower = String(color).toLowerCase();
       const soundSig = risk + "|" + lower;
 
+      currentRisk = risk;
+      currentColor = color;
+
       if (soundSig !== lastSoundSignature) {
         lastSoundSignature = soundSig;
-        playLevelSound(risk, color);
+        if (hasUnlockedAudio) {
+          playLevelSound(risk, color);
+        }
       }
 
       if (risk <= 1 || lower === "green") {
@@ -879,20 +893,38 @@
       }
     }
 
-    document.getElementById("btnSound").addEventListener("click", () => {
+    async function unlockAudioAndPlayCurrent() {
+      const wasUnlocked = hasUnlockedAudio;
+      hasUnlockedAudio = true;
+      await ensureAudioContext();
+      if (!wasUnlocked && soundEnabled) {
+        await playLevelSound(currentRisk, currentColor);
+      }
+    }
+
+    document.getElementById("btnSound").addEventListener("click", async () => {
       soundEnabled = !soundEnabled;
       updateSoundButton();
+      hasUnlockedAudio = true;
       if (soundEnabled) {
-        ensureAudioContext();
-        playTone(528, 0.00, 0.12, 0.05, "sine");
+        await playTone(528, 0.00, 0.12, 0.05, "sine");
       }
     });
 
-    document.addEventListener("pointerdown", () => {
-      ensureAudioContext();
-    }, { once: false });
+    document.getElementById("btnTestSound").addEventListener("click", async () => {
+      hasUnlockedAudio = true;
+      await playLevelSound(currentRisk, currentColor);
+    });
 
-    document.getElementById("btnSync").addEventListener("click", fetchLatestData);
+    document.addEventListener("pointerdown", () => {
+      unlockAudioAndPlayCurrent();
+    });
+
+    document.getElementById("btnSync").addEventListener("click", async () => {
+      await unlockAudioAndPlayCurrent();
+      await fetchLatestData();
+    });
+
     updateSoundButton();
     fetchLatestData();
     setInterval(fetchLatestData, 3000);

@@ -104,6 +104,7 @@
       display: flex;
       align-items: center;
       gap: 10px;
+      flex-wrap: wrap;
     }
 
     .status-pill {
@@ -126,6 +127,23 @@
       background: var(--bad-bg);
       color: var(--bad-text);
       border-color: var(--bad-border);
+    }
+
+    .btn-sound {
+      background: var(--surface-subtle);
+      color: var(--ink);
+      border: 1px solid var(--border);
+      border-radius: 11px;
+      padding: 8px 12px;
+      font-size: 0.82rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .btn-sound.active {
+      background: var(--ok-bg);
+      color: var(--ok-text);
+      border-color: var(--ok-border);
     }
 
     .btn-sync {
@@ -473,6 +491,7 @@
       </div>
       <div class="topbar-actions">
         <span class="status-pill" id="connStatus">جاري التحقق...</span>
+        <button class="btn-sound" id="btnSound" type="button" title="تشغيل أو كتم التنبيه الصوتي">الصوت: مفعّل</button>
         <button class="btn-sync" id="btnSync" type="button">تحديث القراءات</button>
       </div>
     </header>
@@ -604,7 +623,74 @@
     const DB_URL = "https://lisa-wound-rgb-default-rtdb.firebaseio.com/test_readings.json";
     const readingsHistory = [];
     let activeAlertSignature = "";
+    let lastSoundSignature = "";
     let toastTimeout = null;
+    let soundEnabled = true;
+    let audioCtx = null;
+
+    function ensureAudioContext() {
+      const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+      if (!AudioContextClass) return null;
+      if (!audioCtx) {
+        audioCtx = new AudioContextClass();
+      }
+      if (audioCtx.state === "suspended") {
+        audioCtx.resume().catch(() => {});
+      }
+      return audioCtx;
+    }
+
+    function playTone(freq, startOffset, duration, gainPeak, type = "sine") {
+      const ctx = ensureAudioContext();
+      if (!ctx || ctx.state !== "running") return;
+
+      const now = ctx.currentTime + startOffset;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, now);
+
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.exponentialRampToValueAtTime(gainPeak, now + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+
+      osc.start(now);
+      osc.stop(now + duration + 0.03);
+    }
+
+    function playLevelSound(risk, color) {
+      if (!soundEnabled) return;
+      const lower = String(color).toLowerCase();
+
+      if (risk === 4 || lower === "red") {
+        // خطر قوي جداً: ثلاث نبضات واضحة وقوية متتابعة
+        playTone(920, 0.00, 0.16, 0.28, "sawtooth");
+        playTone(920, 0.22, 0.16, 0.28, "sawtooth");
+        playTone(1040, 0.44, 0.24, 0.32, "sawtooth");
+      } else if (risk === 2 || risk === 3 || lower === "yellow") {
+        // خطر متوسط: نبضتان متوازنتان ومتوسطتا القوة
+        playTone(620, 0.00, 0.16, 0.14, "triangle");
+        playTone(700, 0.24, 0.18, 0.15, "triangle");
+      } else {
+        // لا يوجد خطر (المستوى 1 / Green): نغمة هادئة بسيطة وقصيرة جداً
+        playTone(528, 0.00, 0.13, 0.045, "sine");
+      }
+    }
+
+    function updateSoundButton() {
+      const btn = document.getElementById("btnSound");
+      if (soundEnabled) {
+        btn.textContent = "الصوت: مفعّل";
+        btn.className = "btn-sound active";
+      } else {
+        btn.textContent = "الصوت: مكتوم";
+        btn.className = "btn-sound";
+      }
+    }
 
     function evaluateRisk(ph, temp, moisture) {
       const phRisk = ph >= 8.1 ? 4 : ph >= 7.3 ? 3 : ph >= 6.6 ? 2 : 1;
@@ -635,6 +721,12 @@
       const summary = document.getElementById("clinicalSummary");
       const alertState = document.getElementById("alertStateText");
       const lower = String(color).toLowerCase();
+      const soundSig = risk + "|" + lower;
+
+      if (soundSig !== lastSoundSignature) {
+        lastSoundSignature = soundSig;
+        playLevelSound(risk, color);
+      }
 
       if (risk <= 1 || lower === "green") {
         banner.className = "clinical-alert";
@@ -659,9 +751,8 @@
       summary.textContent = alertMessage;
       alertState.textContent = isHighRisk ? "تنبيه مرتفع" : "تنبيه متوسط";
 
-      const signature = risk + "|" + lower;
-      if (signature !== activeAlertSignature) {
-        activeAlertSignature = signature;
+      if (soundSig !== activeAlertSignature) {
+        activeAlertSignature = soundSig;
         triggerToast(alertMessage, severityClass);
       }
     }
@@ -788,7 +879,21 @@
       }
     }
 
+    document.getElementById("btnSound").addEventListener("click", () => {
+      soundEnabled = !soundEnabled;
+      updateSoundButton();
+      if (soundEnabled) {
+        ensureAudioContext();
+        playTone(528, 0.00, 0.12, 0.05, "sine");
+      }
+    });
+
+    document.addEventListener("pointerdown", () => {
+      ensureAudioContext();
+    }, { once: false });
+
     document.getElementById("btnSync").addEventListener("click", fetchLatestData);
+    updateSoundButton();
     fetchLatestData();
     setInterval(fetchLatestData, 3000);
   </script>

@@ -385,4 +385,412 @@
       font-size: 0.8rem;
     }
 
-    table.log
+    table.log-table th,
+    table.log-table td {
+      padding: 9px 10px;
+      text-align: right;
+      border-bottom: 1px solid var(--border);
+    }
+
+    table.log-table th {
+      background: var(--surface-subtle);
+      color: var(--ink-muted);
+      font-weight: 700;
+      position: sticky;
+      top: 0;
+    }
+
+    table.log-table tr:last-child td {
+      border-bottom: none;
+    }
+
+    .empty-cell {
+      text-align: center !important;
+      color: var(--ink-muted);
+      padding: 20px 10px !important;
+    }
+
+    .system-note {
+      margin-top: 12px;
+      font-size: 0.8rem;
+      color: var(--ink-muted);
+      min-height: 20px;
+    }
+
+    .toast-alert {
+      position: fixed;
+      bottom: 22px;
+      left: 50%;
+      transform: translateX(-50%) translateY(20px);
+      opacity: 0;
+      pointer-events: none;
+      width: 440px;
+      max-width: 92vw;
+      padding: 14px 18px;
+      border-radius: 14px;
+      font-size: 0.88rem;
+      font-weight: 700;
+      text-align: center;
+      box-shadow: var(--shadow-md);
+      transition: all 0.25s ease;
+      z-index: 1000;
+    }
+
+    .toast-alert.show.warn {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+      background: var(--warn-bg);
+      color: var(--warn-text);
+      border: 1px solid var(--warn-border);
+    }
+
+    .toast-alert.show.danger {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+      background: var(--bad-bg);
+      color: var(--bad-text);
+      border: 1px solid var(--bad-border);
+    }
+
+    @media (max-width: 780px) {
+      .overview-grid,
+      .analytics-grid,
+      .vitals-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand-group">
+        <div class="brand-mark">LISA</div>
+        <div>
+          <div class="app-title">منظومة المراقبة السريرية للجروح</div>
+          <div class="app-subtitle">لوحة متابعة القراءات الحيوية ومستوى الخطورة عبر ESP32 و Firebase</div>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <span class="status-pill" id="connStatus">جاري التحقق...</span>
+        <button class="btn-sync" id="btnSync" type="button">تحديث القراءات</button>
+      </div>
+    </header>
+
+    <div class="clinical-alert" id="clinicalAlert" role="alert"></div>
+
+    <section class="overview-grid">
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title">التقييم السريري ومؤشر الليد</div>
+          <span class="risk-tag" id="riskBadge">مستوى الخطر: --</span>
+        </div>
+        <div class="triage-row">
+          <div class="led-box">
+            <span class="led-beacon" id="ledBeacon"></span>
+            <div>
+              <div class="card-meta">حالة مؤشر الليد</div>
+              <div style="font-weight: 700; font-size: 1rem;" id="ledColorText">--</div>
+            </div>
+          </div>
+          <div class="card-meta" id="triageLevelLabel">في انتظار القراءات</div>
+        </div>
+        <p class="summary-note" id="clinicalSummary">
+          يتم استعراض آخر قراءات المستشعرات وتصنيف مستوى الخطورة تلقائياً من قاعدة البيانات.
+        </p>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title">بيانات الاتصال والقياس</div>
+          <span class="card-meta">مباشر</span>
+        </div>
+        <div class="telemetry-meta">
+          <div class="meta-line">
+            <span>المسار المرجعي</span>
+            <strong dir="ltr">/test_readings</strong>
+          </div>
+          <div class="meta-line">
+            <span>آخر مزامنة</span>
+            <strong id="lastUpdate">--</strong>
+          </div>
+          <div class="meta-line">
+            <span>حالة التنبؤ السريري</span>
+            <strong id="alertStateText">طبيعي (بدون تنبيه)</strong>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="vitals-grid">
+      <div class="vital-card">
+        <div class="vital-label">درجة حرارة موضع الجرح</div>
+        <div class="vital-reading">
+          <span class="vital-num" id="tempVal">--</span>
+          <span class="vital-unit">&deg;C</span>
+        </div>
+        <div class="vital-range">النطاق المرجعي الطبيعي: أقل من 37.5 &deg;C</div>
+      </div>
+
+      <div class="vital-card">
+        <div class="vital-label">درجة الحموضة (pH)</div>
+        <div class="vital-reading">
+          <span class="vital-num" id="phVal">--</span>
+          <span class="vital-unit">pH</span>
+        </div>
+        <div class="vital-range">النطاق المرجعي الطبيعي: أقل من 7.3</div>
+      </div>
+
+      <div class="vital-card">
+        <div class="vital-label">مستوى الرطوبة</div>
+        <div class="vital-reading">
+          <span class="vital-num" id="moistVal">--</span>
+          <span class="vital-unit">%</span>
+        </div>
+        <div class="vital-range">النطاق المرجعي الطبيعي: أقل من 80%</div>
+      </div>
+    </section>
+
+    <section class="analytics-grid">
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title">منحنى تغيّر الحرارة والرطوبة</div>
+          <span class="card-meta">آخر 12 قراءة</span>
+        </div>
+        <div class="legend">
+          <span><i class="swatch swatch-temp"></i>الحرارة (&deg;C)</span>
+          <span><i class="swatch swatch-moist"></i>الرطوبة (%)</span>
+        </div>
+        <svg class="trend-svg" id="trendChart" viewBox="0 0 520 190" preserveAspectRatio="none">
+          <line x1="34" y1="162" x2="496" y2="162" stroke="#cbd5e1" stroke-width="1.5" />
+          <line x1="34" y1="24" x2="34" y2="162" stroke="#cbd5e1" stroke-width="1.5" />
+          <polyline id="moistLine" fill="none" stroke="#0f4c81" stroke-width="2.5" points="" />
+          <polyline id="tempLine" fill="none" stroke="#b85d7e" stroke-width="2.5" points="" />
+        </svg>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title">السجل السريع للقراءات</div>
+          <span class="card-meta">الأحدث أولاً</span>
+        </div>
+        <div class="log-table-wrap">
+          <table class="log-table">
+            <thead>
+              <tr>
+                <th>الوقت</th>
+                <th>الحرارة</th>
+                <th>pH</th>
+                <th>الرطوبة</th>
+                <th>الخطر</th>
+              </tr>
+            </thead>
+            <tbody id="logBody">
+              <tr>
+                <td colspan="5" class="empty-cell">لا توجد قراءات مسجلة حتى الآن</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <div class="system-note" id="systemNote"></div>
+  </div>
+
+  <div class="toast-alert" id="toastAlert" role="status" aria-live="polite"></div>
+
+  <script>
+    const DB_URL = "https://lisa-wound-rgb-default-rtdb.firebaseio.com/test_readings.json";
+    const readingsHistory = [];
+    let activeAlertSignature = "";
+    let toastTimeout = null;
+
+    function evaluateRisk(ph, temp, moisture) {
+      const phRisk = ph >= 8.1 ? 4 : ph >= 7.3 ? 3 : ph >= 6.6 ? 2 : 1;
+      const tempRisk = temp >= 38.5 ? 4 : temp >= 37.5 ? 3 : temp >= 35.6 ? 2 : 1;
+      const moistRisk = moisture >= 90.0 ? 4 : moisture >= 80.0 ? 3 : moisture >= 61.0 ? 2 : 1;
+      return Math.max(phRisk, tempRisk, moistRisk);
+    }
+
+    function colorFromRisk(risk) {
+      if (risk <= 1) return "Green";
+      if (risk === 2 || risk === 3) return "Yellow";
+      return "Red";
+    }
+
+    function triggerToast(message, severityClass) {
+      const toast = document.getElementById("toastAlert");
+      toast.textContent = message;
+      toast.className = "toast-alert show " + severityClass;
+      clearTimeout(toastTimeout);
+      toastTimeout = setTimeout(() => {
+        toast.className = "toast-alert";
+      }, 4500);
+    }
+
+    function updateClinicalAlerts(risk, color) {
+      const banner = document.getElementById("clinicalAlert");
+      const triageLabel = document.getElementById("triageLevelLabel");
+      const summary = document.getElementById("clinicalSummary");
+      const alertState = document.getElementById("alertStateText");
+      const lower = String(color).toLowerCase();
+
+      if (risk <= 1 || lower === "green") {
+        banner.className = "clinical-alert";
+        banner.textContent = "";
+        triageLabel.textContent = "المؤشرات ضمن النطاق الطبيعي";
+        summary.textContent = "القراءات الحيوية الحالية مستقرة ومستوى الخطورة منخفض (1)، ولا توجد تنبيهات نشطة.";
+        alertState.textContent = "طبيعي (بدون تنبيه)";
+        activeAlertSignature = "";
+        return;
+      }
+
+      const isHighRisk = risk === 4 || lower === "red";
+      const severityClass = isHighRisk ? "danger" : "warn";
+      const alertMessage = isHighRisk
+        ? "تنبيه سريري: مستوى الخطورة مرتفع (4) — يتطلب تدخلاً وتقييماً طبياً عاجلاً."
+        : "تنبيه سريري: مستوى الخطورة متوسط (" + risk + ") — يُنصح بالمتابعة الدقيقة للقراءات.";
+
+      banner.className = "clinical-alert " + severityClass;
+      banner.innerHTML = "<span>" + alertMessage + "</span><span>الخطر: " + risk + " (" + color + ")</span>";
+
+      triageLabel.textContent = isHighRisk ? "حالة تستدعي اهتماماً عاجلاً" : "حالة تستدعي متابعة دورية";
+      summary.textContent = alertMessage;
+      alertState.textContent = isHighRisk ? "تنبيه مرتفع" : "تنبيه متوسط";
+
+      const signature = risk + "|" + lower;
+      if (signature !== activeAlertSignature) {
+        activeAlertSignature = signature;
+        triggerToast(alertMessage, severityClass);
+      }
+    }
+
+    function renderTrendAndHistory() {
+      const tempLine = document.getElementById("tempLine");
+      const moistLine = document.getElementById("moistLine");
+      const logBody = document.getElementById("logBody");
+
+      if (readingsHistory.length === 0) {
+        tempLine.setAttribute("points", "");
+        moistLine.setAttribute("points", "");
+        logBody.innerHTML = '<tr><td colspan="5" class="empty-cell">لا توجد قراءات مسجلة حتى الآن</td></tr>';
+        return;
+      }
+
+      const slice = readingsHistory.slice(-12);
+      const xMin = 42;
+      const xMax = 490;
+      const yTop = 28;
+      const yBottom = 158;
+      const stepX = slice.length > 1 ? (xMax - xMin) / (slice.length - 1) : 0;
+
+      const tempPoints = slice.map((item, i) => {
+        const x = slice.length === 1 ? (xMin + xMax) / 2 : xMin + i * stepX;
+        const clamped = Math.max(30, Math.min(45, item.temp));
+        const y = yBottom - ((clamped - 30) / 15) * (yBottom - yTop);
+        return x.toFixed(1) + "," + y.toFixed(1);
+      });
+
+      const moistPoints = slice.map((item, i) => {
+        const x = slice.length === 1 ? (xMin + xMax) / 2 : xMin + i * stepX;
+        const clamped = Math.max(0, Math.min(100, item.moisture));
+        const y = yBottom - (clamped / 100) * (yBottom - yTop);
+        return x.toFixed(1) + "," + y.toFixed(1);
+      });
+
+      tempLine.setAttribute("points", tempPoints.join(" "));
+      moistLine.setAttribute("points", moistPoints.join(" "));
+
+      const newestFirst = [...slice].reverse();
+      logBody.innerHTML = newestFirst.map(item =>
+        "<tr>" +
+          "<td>" + item.time + "</td>" +
+          "<td>" + item.temp.toFixed(1) + "&deg;C</td>" +
+          "<td>" + item.ph.toFixed(2) + "</td>" +
+          "<td>" + item.moisture.toFixed(1) + "%</td>" +
+          "<td><strong>" + item.risk + "</strong> (" + item.color + ")</td>" +
+        "</tr>"
+      ).join("");
+    }
+
+    function renderReading(data) {
+      const temp = Number(data.temperature ?? 0);
+      const ph = Number(data.ph ?? 0);
+      const moisture = Number(data.moisture ?? 0);
+      const risk = Number(data.risk_level ?? evaluateRisk(ph, temp, moisture));
+      const color = String(data.led_color ?? colorFromRisk(risk));
+
+      document.getElementById("tempVal").textContent = temp.toFixed(1);
+      document.getElementById("phVal").textContent = ph.toFixed(2);
+      document.getElementById("moistVal").textContent = moisture.toFixed(1);
+      document.getElementById("ledColorText").textContent = color;
+
+      const riskBadge = document.getElementById("riskBadge");
+      riskBadge.textContent = "مستوى الخطر: " + risk;
+      riskBadge.className = "risk-tag risk-" + risk;
+
+      const beacon = document.getElementById("ledBeacon");
+      const lower = color.toLowerCase();
+      if (lower === "green") {
+        beacon.style.background = "#16a34a";
+        beacon.style.boxShadow = "0 0 0 6px rgba(22, 163, 74, 0.22)";
+      } else if (lower === "yellow") {
+        beacon.style.background = "#eab308";
+        beacon.style.boxShadow = "0 0 0 6px rgba(234, 179, 8, 0.24)";
+      } else if (lower === "red") {
+        beacon.style.background = "#dc2626";
+        beacon.style.boxShadow = "0 0 0 6px rgba(220, 38, 38, 0.24)";
+      } else {
+        beacon.style.background = "#94a3b8";
+        beacon.style.boxShadow = "0 0 0 5px rgba(148, 163, 184, 0.22)";
+      }
+
+      const timeNow = new Date().toLocaleTimeString("ar-LY", { hour12: true });
+      document.getElementById("lastUpdate").textContent = timeNow;
+
+      const lastEntry = readingsHistory[readingsHistory.length - 1];
+      const hasChange = !lastEntry ||
+        lastEntry.temp !== temp ||
+        lastEntry.ph !== ph ||
+        lastEntry.moisture !== moisture ||
+        lastEntry.risk !== risk ||
+        lastEntry.color !== color;
+
+      if (hasChange) {
+        readingsHistory.push({ time: timeNow, temp, ph, moisture, risk, color });
+        renderTrendAndHistory();
+      }
+
+      updateClinicalAlerts(risk, color);
+    }
+
+    async function fetchLatestData() {
+      const statusEl = document.getElementById("connStatus");
+      const noteEl = document.getElementById("systemNote");
+
+      try {
+        const res = await fetch(DB_URL, { cache: "no-store" });
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        const data = await res.json();
+
+        statusEl.textContent = "متصل بقاعدة البيانات";
+        statusEl.className = "status-pill connected";
+        noteEl.textContent = "";
+
+        if (data && typeof data === "object") {
+          renderReading(data);
+        }
+      } catch (err) {
+        statusEl.textContent = "غير متصل";
+        statusEl.className = "status-pill disconnected";
+        noteEl.textContent = "تعذر تحديث البيانات من قاعدة البيانات: " + err.message;
+      }
+    }
+
+    document.getElementById("btnSync").addEventListener("click", fetchLatestData);
+    fetchLatestData();
+    setInterval(fetchLatestData, 3000);
+  </script>
+</body>
+</html>

@@ -1,11 +1,20 @@
 {
-  "name": "LISA — المراقبة السريرية للجروح",
+  "name": "LISA - منظومة المراقبة السريرية للجروح",
   "short_name": "LISA",
-  "start_url": "./index.html",
+  "description": "لوحة متابعة القراءات الحيوية ومستوى الخطورة للجروح عبر ESP32 و Firebase",
+  "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#f6f8fb",
-  "theme_color": "#0f4c81",
+  "background_color": "#0F1C2E",
+  "theme_color": "#0F1C2E",
   "dir": "rtl",
-  "lang": "ar"
+  "lang": "ar",
+  "icons": [
+    {
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='112' fill='%230F1C2E'/%3E%3Ccircle cx='256' cy='195' r='88' fill='%23182B45' stroke='%23D4AF37' stroke-width='10'/%3E%3Cpath d='M256 142v106M203 195h106' stroke='%23F4C2C2' stroke-width='22' stroke-linecap='round'/%3E%3Ctext x='256' y='385' text-anchor='middle' fill='%23FAF6F0' font-family='Arial, sans-serif' font-size='108' font-weight='bold' letter-spacing='6'%3ELISA%3C/text%3E%3C/svg%3E",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
 }

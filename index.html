@@ -632,61 +632,65 @@
     let currentColor = "Green";
     let hasUnlockedAudio = false;
 
-    async function ensureAudioContext() {
+    function getAudioContext() {
       const AudioContextClass = window.AudioContext || window.webkitAudioContext;
       if (!AudioContextClass) return null;
       if (!audioCtx) {
         audioCtx = new AudioContextClass();
       }
       if (audioCtx.state === "suspended") {
-        try {
-          await audioCtx.resume();
-        } catch (_) {}
+        audioCtx.resume().catch(() => {});
       }
-      return audioCtx.state === "running" ? audioCtx : null;
+      return audioCtx;
     }
 
-    async function playTone(freq, startOffset, duration, gainPeak, type = "sine") {
-      const ctx = await ensureAudioContext();
-      if (!ctx) return;
-
-      const now = ctx.currentTime + startOffset;
+    function scheduleTone(ctx, baseTime, freq, startOffset, duration, gainPeak, type = "sine") {
+      const startAt = baseTime + startOffset;
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
 
       osc.type = type;
-      osc.frequency.setValueAtTime(freq, now);
+      osc.frequency.setValueAtTime(freq, startAt);
 
-      gain.gain.setValueAtTime(0.0001, now);
-      gain.gain.exponentialRampToValueAtTime(gainPeak, now + 0.02);
-      gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+      gain.gain.setValueAtTime(0.0001, startAt);
+      gain.gain.exponentialRampToValueAtTime(gainPeak, startAt + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, startAt + duration);
 
       osc.connect(gain);
       gain.connect(ctx.destination);
 
-      osc.start(now);
-      osc.stop(now + duration + 0.03);
+      osc.start(startAt);
+      osc.stop(startAt + duration + 0.03);
     }
 
-    async function playLevelSound(risk, color) {
+    function playLevelSound(risk, color) {
       if (!soundEnabled) return;
-      const ctx = await ensureAudioContext();
+      const ctx = getAudioContext();
       if (!ctx) return;
 
-      const lower = String(color).toLowerCase();
+      const runPattern = () => {
+        const now = ctx.currentTime + 0.02;
+        const lower = String(color).toLowerCase();
 
-      if (risk === 4 || lower === "red") {
-        // خطر قوي جداً: ثلاث نبضات قوية ومتتابعة
-        await playTone(920, 0.00, 0.16, 0.30, "sawtooth");
-        await playTone(920, 0.22, 0.16, 0.30, "sawtooth");
-        await playTone(1040, 0.44, 0.24, 0.35, "sawtooth");
-      } else if (risk === 2 || risk === 3 || lower === "yellow") {
-        // خطر متوسط: نبضتان متوازنتان ومتوسطتا القوة
-        await playTone(620, 0.00, 0.16, 0.16, "triangle");
-        await playTone(700, 0.24, 0.18, 0.17, "triangle");
+        if (risk === 4 || lower === "red") {
+          // خطر قوي جداً: ثلاث نبضات قوية ومتتابعة
+          scheduleTone(ctx, now, 920, 0.00, 0.18, 0.34, "sawtooth");
+          scheduleTone(ctx, now, 920, 0.24, 0.18, 0.34, "sawtooth");
+          scheduleTone(ctx, now, 1080, 0.48, 0.28, 0.38, "sawtooth");
+        } else if (risk === 2 || risk === 3 || lower === "yellow") {
+          // خطر متوسط: نبضتان متوازنتان ومتوسطتا القوة
+          scheduleTone(ctx, now, 640, 0.00, 0.17, 0.17, "triangle");
+          scheduleTone(ctx, now, 720, 0.25, 0.19, 0.18, "triangle");
+        } else {
+          // لا يوجد خطر (المستوى 1 / Green): نغمة هادئة بسيطة وقصيرة جداً
+          scheduleTone(ctx, now, 528, 0.00, 0.13, 0.055, "sine");
+        }
+      };
+
+      if (ctx.state === "suspended") {
+        ctx.resume().then(runPattern).catch(() => {});
       } else {
-        // لا يوجد خطر (المستوى 1 / Green): نغمة هادئة بسيطة وقصيرة جداً
-        await playTone(528, 0.00, 0.13, 0.055, "sine");
+        runPattern();
       }
     }
 
@@ -729,6 +733,7 @@
       const triageLabel = document.getElementById("triageLevelLabel");
       const summary = document.getElementById("clinicalSummary");
       const alertState = document.getElementById("alertStateText");
+      const noteEl = document.getElementById("systemNote");
       const lower = String(color).toLowerCase();
       const soundSig = risk + "|" + lower;
 
@@ -737,8 +742,10 @@
 
       if (soundSig !== lastSoundSignature) {
         lastSoundSignature = soundSig;
-        if (hasUnlockedAudio) {
+        if (hasUnlockedAudio && soundEnabled) {
           playLevelSound(risk, color);
+        } else if (soundEnabled) {
+          noteEl.textContent = "ملاحظة: المس الشاشة مرة واحدة لتفعيل التنبيه الصوتي التلقائي عند تغيّر المستوى.";
         }
       }
 
@@ -811,123 +818,4 @@
       logBody.innerHTML = newestFirst.map(item =>
         "<tr>" +
           "<td>" + item.time + "</td>" +
-          "<td>" + item.temp.toFixed(1) + "&deg;C</td>" +
-          "<td>" + item.ph.toFixed(2) + "</td>" +
-          "<td>" + item.moisture.toFixed(1) + "%</td>" +
-          "<td><strong>" + item.risk + "</strong> (" + item.color + ")</td>" +
-        "</tr>"
-      ).join("");
-    }
-
-    function renderReading(data) {
-      const temp = Number(data.temperature ?? 0);
-      const ph = Number(data.ph ?? 0);
-      const moisture = Number(data.moisture ?? 0);
-      const risk = Number(data.risk_level ?? evaluateRisk(ph, temp, moisture));
-      const color = String(data.led_color ?? colorFromRisk(risk));
-
-      document.getElementById("tempVal").textContent = temp.toFixed(1);
-      document.getElementById("phVal").textContent = ph.toFixed(2);
-      document.getElementById("moistVal").textContent = moisture.toFixed(1);
-      document.getElementById("ledColorText").textContent = color;
-
-      const riskBadge = document.getElementById("riskBadge");
-      riskBadge.textContent = "مستوى الخطر: " + risk;
-      riskBadge.className = "risk-tag risk-" + risk;
-
-      const beacon = document.getElementById("ledBeacon");
-      const lower = color.toLowerCase();
-      if (lower === "green") {
-        beacon.style.background = "#16a34a";
-        beacon.style.boxShadow = "0 0 0 6px rgba(22, 163, 74, 0.22)";
-      } else if (lower === "yellow") {
-        beacon.style.background = "#eab308";
-        beacon.style.boxShadow = "0 0 0 6px rgba(234, 179, 8, 0.24)";
-      } else if (lower === "red") {
-        beacon.style.background = "#dc2626";
-        beacon.style.boxShadow = "0 0 0 6px rgba(220, 38, 38, 0.24)";
-      } else {
-        beacon.style.background = "#94a3b8";
-        beacon.style.boxShadow = "0 0 0 5px rgba(148, 163, 184, 0.22)";
-      }
-
-      const timeNow = new Date().toLocaleTimeString("ar-LY", { hour12: true });
-      document.getElementById("lastUpdate").textContent = timeNow;
-
-      const lastEntry = readingsHistory[readingsHistory.length - 1];
-      const hasChange = !lastEntry ||
-        lastEntry.temp !== temp ||
-        lastEntry.ph !== ph ||
-        lastEntry.moisture !== moisture ||
-        lastEntry.risk !== risk ||
-        lastEntry.color !== color;
-
-      if (hasChange) {
-        readingsHistory.push({ time: timeNow, temp, ph, moisture, risk, color });
-        renderTrendAndHistory();
-      }
-
-      updateClinicalAlerts(risk, color);
-    }
-
-    async function fetchLatestData() {
-      const statusEl = document.getElementById("connStatus");
-      const noteEl = document.getElementById("systemNote");
-
-      try {
-        const res = await fetch(DB_URL, { cache: "no-store" });
-        if (!res.ok) throw new Error("HTTP " + res.status);
-        const data = await res.json();
-
-        statusEl.textContent = "متصل بقاعدة البيانات";
-        statusEl.className = "status-pill connected";
-        noteEl.textContent = "";
-
-        if (data && typeof data === "object") {
-          renderReading(data);
-        }
-      } catch (err) {
-        statusEl.textContent = "غير متصل";
-        statusEl.className = "status-pill disconnected";
-        noteEl.textContent = "تعذر تحديث البيانات من قاعدة البيانات: " + err.message;
-      }
-    }
-
-    async function unlockAudioAndPlayCurrent() {
-      const wasUnlocked = hasUnlockedAudio;
-      hasUnlockedAudio = true;
-      await ensureAudioContext();
-      if (!wasUnlocked && soundEnabled) {
-        await playLevelSound(currentRisk, currentColor);
-      }
-    }
-
-    document.getElementById("btnSound").addEventListener("click", async () => {
-      soundEnabled = !soundEnabled;
-      updateSoundButton();
-      hasUnlockedAudio = true;
-      if (soundEnabled) {
-        await playTone(528, 0.00, 0.12, 0.05, "sine");
-      }
-    });
-
-    document.getElementById("btnTestSound").addEventListener("click", async () => {
-      hasUnlockedAudio = true;
-      await playLevelSound(currentRisk, currentColor);
-    });
-
-    document.addEventListener("pointerdown", () => {
-      unlockAudioAndPlayCurrent();
-    });
-
-    document.getElementById("btnSync").addEventListener("click", async () => {
-      await unlockAudioAndPlayCurrent();
-      await fetchLatestData();
-    });
-
-    updateSoundButton();
-    fetchLatestData();
-    setInterval(fetchLatestData, 3000);
-  </script>
-</body>
-</html>
+          "<td>"
